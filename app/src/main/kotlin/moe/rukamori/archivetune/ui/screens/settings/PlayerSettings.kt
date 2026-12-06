@@ -48,10 +48,8 @@ import moe.rukamori.archivetune.constants.AudioQualityKey
 import moe.rukamori.archivetune.constants.AutoDownloadOnLikeKey
 import moe.rukamori.archivetune.constants.AutoSkipNextOnErrorKey
 import moe.rukamori.archivetune.constants.AutoStartOnBluetoothKey
-import moe.rukamori.archivetune.constants.CrossfadeDurationKey
 import moe.rukamori.archivetune.constants.CrossfadeEnabledKey
 import moe.rukamori.archivetune.constants.DEFAULT_USB_DAC_VOLUME_PERCENT
-import moe.rukamori.archivetune.constants.CrossfadeGaplessKey
 import moe.rukamori.archivetune.constants.DeviceMutePlaybackRecoveryVolumeKey
 import moe.rukamori.archivetune.constants.ExternalDownloaderEnabledKey
 import moe.rukamori.archivetune.constants.ExternalDownloaderPackageKey
@@ -59,9 +57,11 @@ import moe.rukamori.archivetune.constants.HISTORY_DURATION_DEFAULT
 import moe.rukamori.archivetune.constants.HistoryDuration
 import moe.rukamori.archivetune.constants.PauseOnDeviceMuteKey
 import moe.rukamori.archivetune.constants.PermanentShuffleKey
+import moe.rukamori.archivetune.constants.PlayVideoAsOfficialAudioKey
 import moe.rukamori.archivetune.constants.PersistentQueueKey
 import moe.rukamori.archivetune.constants.SeekExtraSeconds
 import moe.rukamori.archivetune.constants.SkipSilenceKey
+import moe.rukamori.archivetune.constants.SmartMixStyleKey
 import moe.rukamori.archivetune.constants.StopMusicOnTaskClearKey
 import moe.rukamori.archivetune.constants.UsbBitPerfectDriver
 import moe.rukamori.archivetune.constants.UsbBitPerfectDriverKey
@@ -69,12 +69,12 @@ import moe.rukamori.archivetune.constants.UsbBitPerfectFixedVolumeKey
 import moe.rukamori.archivetune.constants.UsbBitPerfectKey
 import moe.rukamori.archivetune.constants.UsbDacVolumeKey
 import moe.rukamori.archivetune.constants.WakelockKey
+import moe.rukamori.archivetune.playback.SmartMixStyle
 import moe.rukamori.archivetune.playback.bitperfect.BitPerfectFallback
 import moe.rukamori.archivetune.playback.bitperfect.BitPerfectOutput
 import moe.rukamori.archivetune.playback.bitperfect.BitPerfectStatus
 import moe.rukamori.archivetune.sponsorblock.DEFAULT_SPONSOR_BLOCK_API_URL
 import moe.rukamori.archivetune.ui.component.ArtistSeparatorsDialog
-import moe.rukamori.archivetune.ui.component.CrossfadeSliderPreference
 import moe.rukamori.archivetune.ui.component.EnumListPreference
 import moe.rukamori.archivetune.ui.component.IconButton
 import moe.rukamori.archivetune.ui.component.MultiSelectListPreference
@@ -84,6 +84,7 @@ import moe.rukamori.archivetune.ui.component.PreferenceGroup
 import moe.rukamori.archivetune.ui.component.PreferenceGroupScope
 import moe.rukamori.archivetune.ui.component.SliderPreference
 import moe.rukamori.archivetune.ui.component.SwitchPreference
+import moe.rukamori.archivetune.ui.component.smartMixStyleLabel
 import moe.rukamori.archivetune.ui.component.TextFieldDialog
 import moe.rukamori.archivetune.ui.utils.backToMain
 import moe.rukamori.archivetune.utils.rememberEnumPreference
@@ -161,6 +162,11 @@ fun PlayerSettings(navController: NavController) {
         rememberEnumPreference(
             AudioQualityKey,
             defaultValue = AudioQuality.AUTO,
+        )
+    val (playVideoAsOfficialAudio, onPlayVideoAsOfficialAudioChange) =
+        rememberPreference(
+            PlayVideoAsOfficialAudioKey,
+            defaultValue = false,
         )
     val (persistentQueue, onPersistentQueueChange) =
         rememberPreference(
@@ -260,16 +266,10 @@ fun PlayerSettings(navController: NavController) {
             CrossfadeEnabledKey,
             defaultValue = false,
         )
-    val (crossfadeDurationSeconds, onCrossfadeDurationSecondsChange) =
-        rememberPreference(
-            CrossfadeDurationKey,
-            defaultValue = 5f,
-        )
-    val (crossfadeGapless, onCrossfadeGaplessChange) =
-        rememberPreference(
-            CrossfadeGaplessKey,
-            defaultValue = true,
-        )
+    val smartMixStyle by rememberEnumPreference(
+        SmartMixStyleKey,
+        defaultValue = SmartMixStyle.SMOOTH,
+    )
 
     val (artistSeparators, onArtistSeparatorsChange) =
         rememberPreference(
@@ -374,6 +374,16 @@ fun PlayerSettings(navController: NavController) {
                     )
                 }
 
+                item {
+                    SwitchPreference(
+                        title = { Text(stringResource(R.string.play_video_as_official_audio)) },
+                        description = stringResource(R.string.play_video_as_official_audio_desc),
+                        icon = { Icon(painterResource(R.drawable.music_note), null) },
+                        checked = playVideoAsOfficialAudio,
+                        onCheckedChange = onPlayVideoAsOfficialAudioChange,
+                    )
+                }
+
                 playbackPerformancePreferences(
                     state = playbackPerformanceSettingsState,
                     onLowDataModeChange = onLowDataModeChange,
@@ -391,37 +401,16 @@ fun PlayerSettings(navController: NavController) {
                 }
 
                 item {
-                    SwitchPreference(
-                        title = { Text(stringResource(R.string.audio_crossfade_title)) },
-                        description = stringResource(R.string.audio_crossfade_description),
+                    PreferenceEntry(
+                        title = { Text(stringResource(R.string.smart_mix_title)) },
+                        description =
+                            if (crossfadeEnabled) {
+                                stringResource(R.string.smart_mix_entry_on, smartMixStyleLabel(smartMixStyle))
+                            } else {
+                                stringResource(R.string.smart_mix_summary)
+                            },
                         icon = { Icon(painterResource(R.drawable.animation), null) },
-                        checked = crossfadeEnabled,
-                        onCheckedChange = { enabled ->
-                            if (enabled) {
-                                onAudioOffloadChange(false)
-                                onUsbBitPerfectChange(false)
-                            }
-                            onCrossfadeEnabledChange(enabled)
-                        },
-                    )
-                }
-
-                item {
-                    CrossfadeSliderPreference(
-                        valueSeconds = crossfadeDurationSeconds,
-                        onValueChange = onCrossfadeDurationSecondsChange,
-                        isEnabled = crossfadeEnabled,
-                    )
-                }
-
-                item {
-                    SwitchPreference(
-                        title = { Text(stringResource(R.string.crossfade_gapless_title)) },
-                        description = stringResource(R.string.crossfade_gapless_description),
-                        icon = { Icon(painterResource(R.drawable.fast_forward), null) },
-                        checked = crossfadeGapless,
-                        onCheckedChange = onCrossfadeGaplessChange,
-                        isEnabled = crossfadeEnabled,
+                        onClick = { navController.navigate(SMART_MIX_SETTINGS_ROUTE) },
                     )
                 }
 
@@ -431,7 +420,7 @@ fun PlayerSettings(navController: NavController) {
                         icon = { Icon(painterResource(R.drawable.fast_forward), null) },
                         checked = skipSilence,
                         onCheckedChange = onSkipSilenceChange,
-                        isEnabled = !audioOffload && !usbBitPerfect,
+                        isEnabled = !audioOffload,
                     )
                 }
 
@@ -455,7 +444,6 @@ fun PlayerSettings(navController: NavController) {
                             if (enabled) {
                                 onSkipSilenceChange(false)
                                 onCrossfadeEnabledChange(false)
-                                onUsbBitPerfectChange(false)
                             }
                         },
                     )
@@ -467,14 +455,7 @@ fun PlayerSettings(navController: NavController) {
                         description = stringResource(R.string.usb_bit_perfect_desc),
                         icon = { Icon(Icons.Rounded.Usb, null) },
                         checked = usbBitPerfect,
-                        onCheckedChange = { enabled ->
-                            onUsbBitPerfectChange(enabled)
-                            if (enabled) {
-                                onAudioOffloadChange(false)
-                                onSkipSilenceChange(false)
-                                onCrossfadeEnabledChange(false)
-                            }
-                        },
+                        onCheckedChange = onUsbBitPerfectChange,
                     )
                 }
 

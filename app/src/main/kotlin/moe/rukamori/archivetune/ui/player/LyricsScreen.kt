@@ -136,8 +136,9 @@ import moe.rukamori.archivetune.constants.BlurRadiusKey
 import moe.rukamori.archivetune.constants.DisableBlurKey
 import moe.rukamori.archivetune.constants.EnableHapticFeedbackKey
 import moe.rukamori.archivetune.constants.LyricsBackgroundStyle
-import moe.rukamori.archivetune.constants.LyricsAutoHideControlsKey
 import moe.rukamori.archivetune.constants.LyricsBackgroundStyleKey
+import moe.rukamori.archivetune.constants.LyricsControlsVisibility
+import moe.rukamori.archivetune.constants.LyricsControlsVisibilityKey
 import moe.rukamori.archivetune.constants.LyricsMode
 import moe.rukamori.archivetune.constants.LyricsModeKey
 import moe.rukamori.archivetune.constants.PlayerBackgroundStyle
@@ -194,6 +195,19 @@ private val AppleMusicTrackHeight = 6.dp
 private val AppleMusicActiveTrackHeight = 12.dp
 private val EnhancedLyricsHorizontalPadding = 8.dp
 private val V2LyricsHorizontalPadding = 24.dp
+private const val BACKGROUND_STAGE_START = 0f
+private const val BACKGROUND_STAGE_END = 0.55f
+private const val HEADER_STAGE_START = 0.3f
+private const val HEADER_STAGE_END = 1f
+private const val LYRICS_STAGE_START = 0.22f
+private const val LYRICS_STAGE_END = 1f
+private const val LYRICS_STAGE_SCALE_FROM = 0.96f
+private const val CONTROLS_STAGE_START = 0.4f
+private const val CONTROLS_STAGE_END = 1f
+private val LyricsStageTravel = 56.dp
+private val ControlsStageTravel = 40.dp
+private val HeaderTextStageTravel = 14.dp
+private val HeaderArtworkCornerRadius = 7.dp
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
@@ -206,6 +220,7 @@ fun LyricsScreen(
     onQueueClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     backHandlerEnabled: Boolean = true,
+    transitionProgress: () -> Float = { 1f },
     lyricsRenderViewModel: LyricsRenderViewModel = hiltViewModel(),
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
@@ -218,10 +233,24 @@ fun LyricsScreen(
     val playbackState by playerConnection.playbackState.collectAsStateWithLifecycle()
     val isPlaying by playerConnection.isPlaying.collectAsStateWithLifecycle()
     val deviceMusicVolumeController = rememberDeviceMusicVolumeController()
+    val volumeProvider =
+        remember(deviceMusicVolumeController) {
+            { deviceMusicVolumeController.volumeFraction }
+        }
+    val isVolumeDraggingProvider =
+        remember(deviceMusicVolumeController) {
+            { deviceMusicVolumeController.isDragging }
+        }
     val onVolumeChange =
         remember(deviceMusicVolumeController) {
             { volume: Float ->
-                deviceMusicVolumeController.setVolumeFraction(volume)
+                deviceMusicVolumeController.onVolumeChange(volume)
+            }
+        }
+    val onVolumeChangeFinished =
+        remember(deviceMusicVolumeController) {
+            {
+                deviceMusicVolumeController.onVolumeChangeFinished()
             }
         }
     val currentLyrics by playerConnection.currentLyrics.collectAsStateWithLifecycle(initialValue = null)
@@ -273,19 +302,19 @@ fun LyricsScreen(
         } else {
             Color.White
         }
-    val autoHideControlsState =
-        rememberPreference(LyricsAutoHideControlsKey, false)
-    val autoHideControls by autoHideControlsState
-    val onAutoHideControlsChange =
-        remember(autoHideControlsState) {
-            { enabled: Boolean ->
-                autoHideControlsState.value = enabled
+    val controlsVisibilityState =
+        rememberEnumPreference(LyricsControlsVisibilityKey, LyricsControlsVisibility.SHOW)
+    val controlsVisibility by controlsVisibilityState
+    val onControlsVisibilityChange =
+        remember(controlsVisibilityState) {
+            { visibility: LyricsControlsVisibility ->
+                controlsVisibilityState.value = visibility
             }
         }
     val composeAccessibilityManager = LocalAccessibilityManager.current
     val platformAccessibilityManager =
         remember(context) { context.getSystemService(AccessibilityManager::class.java) }
-    var controlsVisible by remember { mutableStateOf(true) }
+    var autoControlsVisible by remember { mutableStateOf(true) }
     var controlsInteraction by remember { mutableIntStateOf(0) }
 
     val hapticClick =
@@ -345,11 +374,11 @@ fun LyricsScreen(
     val durationState = remember(mediaMetadata.id) { mutableLongStateOf(C.TIME_UNSET) }
     var sliderPosition by remember(mediaMetadata.id) { mutableStateOf<Long?>(null) }
     var gradientColors by remember(mediaMetadata.thumbnailUrl) { mutableStateOf(AppleMusicFallbackGradient) }
-    val isScrubbing = sliderPosition != null
+    val isScrubbing = sliderPosition != null || deviceMusicVolumeController.isDragging
 
-    LaunchedEffect(autoHideControls, isPlaying, isScrubbing, controlsInteraction) {
-        controlsVisible = true
-        if (!autoHideControls || !isPlaying || isScrubbing) return@LaunchedEffect
+    LaunchedEffect(controlsVisibility, isPlaying, isScrubbing, controlsInteraction) {
+        autoControlsVisible = true
+        if (controlsVisibility != LyricsControlsVisibility.AUTO || !isPlaying || isScrubbing) return@LaunchedEffect
         if (platformAccessibilityManager?.isTouchExplorationEnabled == true) return@LaunchedEffect
         val hideDelayMillis =
             composeAccessibilityManager?.calculateRecommendedTimeoutMillis(
@@ -359,8 +388,14 @@ fun LyricsScreen(
                 containsControls = true,
             ) ?: LYRICS_CONTROLS_AUTO_HIDE_DELAY_MS
         delay(hideDelayMillis)
-        controlsVisible = false
+        autoControlsVisible = false
     }
+    val controlsVisible =
+        when (controlsVisibility) {
+            LyricsControlsVisibility.HIDE -> false
+            LyricsControlsVisibility.AUTO -> autoControlsVisible
+            LyricsControlsVisibility.SHOW -> true
+        }
 
     val lyricsDurationMs = durationState.longValue.takeIf { it != C.TIME_UNSET } ?: 0L
     LaunchedEffect(mediaMetadata.id, lyricsDurationMs) {
@@ -450,8 +485,8 @@ fun LyricsScreen(
                 mediaMetadataProvider = { mediaMetadata },
                 lyricsSyncOffset = lyricsSyncOffset,
                 onLyricsSyncOffsetChange = onLyricsSyncOffsetChange,
-                autoHideControlsState = autoHideControlsState,
-                onAutoHideControlsChange = onAutoHideControlsChange,
+                controlsVisibilityState = controlsVisibilityState,
+                onControlsVisibilityChange = onControlsVisibilityChange,
                 onDismiss = menuState::dismiss,
                 lyricsRenderViewModel = lyricsRenderViewModel,
             )
@@ -487,7 +522,11 @@ fun LyricsScreen(
             playerCustomBlur = playerCustomBlur,
             playerCustomContrast = playerCustomContrast,
             playerCustomBrightness = playerCustomBrightness,
-            modifier = Modifier.hazeSource(lyricsBackdropHazeState),
+            modifier =
+                Modifier
+                    .graphicsLayer {
+                        alpha = lyricsStagedProgress(transitionProgress(), BACKGROUND_STAGE_START, BACKGROUND_STAGE_END)
+                    }.hazeSource(lyricsBackdropHazeState),
         )
 
         Box(
@@ -506,11 +545,16 @@ fun LyricsScreen(
             AppleMusicGrabber(
                 foregroundColor = foregroundColor,
                 onClick = onBackClick,
+                modifier =
+                    Modifier.graphicsLayer {
+                        alpha = lyricsStagedProgress(transitionProgress(), HEADER_STAGE_START, HEADER_STAGE_END)
+                    },
             )
             AppleMusicTrackHeader(
                 mediaMetadata = mediaMetadata,
                 foregroundColor = foregroundColor,
                 onMoreClick = showLyricsMenu,
+                transitionProgress = transitionProgress,
                 modifier =
                     Modifier
                         .fillMaxWidth()
@@ -537,7 +581,8 @@ fun LyricsScreen(
                         modifier =
                             Modifier
                                 .weight(1f)
-                                .fillMaxHeight(),
+                                .fillMaxHeight()
+                                .lyricsStageEntrance(transitionProgress, LYRICS_STAGE_START, LYRICS_STAGE_END, LyricsStageTravel, LYRICS_STAGE_SCALE_FROM),
                     )
 
                     AnimatedVisibility(
@@ -563,6 +608,7 @@ fun LyricsScreen(
                                 ) +
                                 fadeOut(tween(CONTROLS_FADE_OUT_MS)),
                         label = "lyrics-landscape-controls",
+                        modifier = Modifier.lyricsStageEntrance(transitionProgress, CONTROLS_STAGE_START, CONTROLS_STAGE_END, ControlsStageTravel),
                     ) {
                         Column(
                             modifier =
@@ -578,7 +624,8 @@ fun LyricsScreen(
                                 sliderPosition = sliderPosition,
                                 isPlaying = isPlaying,
                                 isLoading = isLoading,
-                                volume = deviceMusicVolumeController.volumeFraction,
+                                volumeProvider = volumeProvider,
+                                isVolumeDraggingProvider = isVolumeDraggingProvider,
                                 onPositionChange = { sliderPosition = it },
                                 onPositionChangeFinished = {
                                     sliderPosition?.let {
@@ -588,6 +635,7 @@ fun LyricsScreen(
                                     sliderPosition = null
                                 },
                                 onVolumeChange = onVolumeChange,
+                                onVolumeChangeFinished = onVolumeChangeFinished,
                                 onPreviousClick = {
                                     hapticClick()
                                     playerConnection.seekToPrevious()
@@ -620,7 +668,8 @@ fun LyricsScreen(
                     modifier =
                         Modifier
                             .weight(1f)
-                            .fillMaxWidth(),
+                            .fillMaxWidth()
+                            .lyricsStageEntrance(transitionProgress, LYRICS_STAGE_START, LYRICS_STAGE_END, LyricsStageTravel, LYRICS_STAGE_SCALE_FROM),
                 )
 
                 AnimatedVisibility(
@@ -646,6 +695,7 @@ fun LyricsScreen(
                             ) +
                             fadeOut(tween(CONTROLS_FADE_OUT_MS)),
                     label = "lyrics-portrait-controls",
+                    modifier = Modifier.lyricsStageEntrance(transitionProgress, CONTROLS_STAGE_START, CONTROLS_STAGE_END, ControlsStageTravel),
                 ) {
                     AppleMusicControls(
                         positionProvider = { positionState.longValue },
@@ -653,7 +703,8 @@ fun LyricsScreen(
                         sliderPosition = sliderPosition,
                         isPlaying = isPlaying,
                         isLoading = isLoading,
-                        volume = deviceMusicVolumeController.volumeFraction,
+                        volumeProvider = volumeProvider,
+                        isVolumeDraggingProvider = isVolumeDraggingProvider,
                         onPositionChange = { sliderPosition = it },
                         onPositionChangeFinished = {
                             sliderPosition?.let {
@@ -663,6 +714,7 @@ fun LyricsScreen(
                             sliderPosition = null
                         },
                         onVolumeChange = onVolumeChange,
+                        onVolumeChangeFinished = onVolumeChangeFinished,
                         onPreviousClick = {
                             hapticClick()
                             playerConnection.seekToPrevious()
@@ -886,12 +938,16 @@ private fun AppleMusicTrackHeader(
     mediaMetadata: MediaMetadata,
     foregroundColor: Color,
     onMoreClick: () -> Unit,
+    transitionProgress: () -> Float,
     modifier: Modifier = Modifier,
 ) {
     val artistText =
         remember(mediaMetadata.id, mediaMetadata.artists) {
             mediaMetadata.artists.joinToString { it.name }
         }
+    val morph = LocalPlayerArtworkMorph.current
+    val headerTextEntrance =
+        Modifier.lyricsStageEntrance(transitionProgress, HEADER_STAGE_START, HEADER_STAGE_END, HeaderTextStageTravel)
 
     Row(
         modifier = modifier.heightIn(min = 64.dp),
@@ -901,7 +957,15 @@ private fun AppleMusicTrackHeader(
             modifier =
                 Modifier
                     .size(58.dp)
-                    .clip(RoundedCornerShape(7.dp))
+                    .graphicsLayer {
+                        alpha =
+                            if (morph?.playerBounds != null) {
+                                1f
+                            } else {
+                                lyricsStagedProgress(transitionProgress(), HEADER_STAGE_START, HEADER_STAGE_END)
+                            }
+                    }.lyricsHeaderArtworkMorph(morph, HeaderArtworkCornerRadius)
+                    .clip(RoundedCornerShape(HeaderArtworkCornerRadius))
                     .background(foregroundColor.copy(alpha = 0.18f)),
             contentAlignment = Alignment.Center,
         ) {
@@ -924,7 +988,10 @@ private fun AppleMusicTrackHeader(
         Spacer(modifier = Modifier.width(14.dp))
 
         Column(
-            modifier = Modifier.weight(1f),
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .then(headerTextEntrance),
             verticalArrangement = Arrangement.Center,
         ) {
             Text(
@@ -950,9 +1017,28 @@ private fun AppleMusicTrackHeader(
             contentDescription = stringResource(R.string.more_options),
             foregroundColor = foregroundColor,
             onClick = onMoreClick,
+            modifier = headerTextEntrance,
         )
     }
 }
+
+private fun Modifier.lyricsStageEntrance(
+    progress: () -> Float,
+    start: Float,
+    end: Float,
+    travel: Dp,
+    scaleFrom: Float = 1f,
+): Modifier =
+    graphicsLayer {
+        val stage = lyricsStagedProgress(progress(), start, end)
+        alpha = stage
+        translationY = (1f - stage) * travel.toPx()
+        if (scaleFrom != 1f) {
+            val scale = scaleFrom + (1f - scaleFrom) * stage
+            scaleX = scale
+            scaleY = scale
+        }
+    }
 
 @Composable
 private fun AppleMusicHeaderIconButton(
@@ -960,10 +1046,11 @@ private fun AppleMusicHeaderIconButton(
     contentDescription: String,
     foregroundColor: Color,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Box(
         modifier =
-            Modifier
+            modifier
                 .size(48.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -1030,10 +1117,12 @@ private fun AppleMusicControls(
     sliderPosition: Long?,
     isPlaying: Boolean,
     isLoading: Boolean,
-    volume: Float,
+    volumeProvider: () -> Float,
+    isVolumeDraggingProvider: () -> Boolean,
     onPositionChange: (Long) -> Unit,
     onPositionChangeFinished: () -> Unit,
     onVolumeChange: (Float) -> Unit,
+    onVolumeChangeFinished: () -> Unit,
     onPreviousClick: () -> Unit,
     onPlayPauseClick: () -> Unit,
     onNextClick: () -> Unit,
@@ -1170,38 +1259,13 @@ private fun AppleMusicControls(
             )
         }
 
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 26.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.volume_off),
-                contentDescription = stringResource(R.string.minimum_volume),
-                tint = foregroundColor.copy(alpha = 0.66f),
-                modifier = Modifier.size(17.dp),
-            )
-            AppleMusicSlider(
-                value = volume.coerceIn(0f, 1f),
-                valueRange = 0f..1f,
-                activeColor = foregroundColor.copy(alpha = 0.88f),
-                inactiveColor = foregroundColor.copy(alpha = 0.24f),
-                onValueChange = onVolumeChange,
-                onValueChangeFinished = {},
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .padding(horizontal = 16.dp),
-            )
-            Icon(
-                painter = painterResource(R.drawable.volume_up),
-                contentDescription = stringResource(R.string.maximum_volume),
-                tint = foregroundColor.copy(alpha = 0.66f),
-                modifier = Modifier.size(19.dp),
-            )
-        }
+        AppleMusicVolumeRow(
+            volumeProvider = volumeProvider,
+            isVolumeDraggingProvider = isVolumeDraggingProvider,
+            foregroundColor = foregroundColor,
+            onVolumeChange = onVolumeChange,
+            onVolumeChangeFinished = onVolumeChangeFinished,
+        )
 
         Row(
             modifier =
@@ -1348,6 +1412,56 @@ private fun AppleMusicPressableIcon(
     }
 }
 
+@Composable
+private fun AppleMusicVolumeRow(
+    volumeProvider: () -> Float,
+    isVolumeDraggingProvider: () -> Boolean,
+    foregroundColor: Color,
+    onVolumeChange: (Float) -> Unit,
+    onVolumeChangeFinished: () -> Unit,
+) {
+    val isVolumeDragging = isVolumeDraggingProvider()
+    val displayVolume =
+        rememberSmoothVolumeFraction(
+            volume = volumeProvider(),
+            isDragging = isVolumeDragging,
+            onDispose = onVolumeChangeFinished,
+        )
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 26.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.volume_off),
+            contentDescription = stringResource(R.string.minimum_volume),
+            tint = foregroundColor.copy(alpha = 0.66f),
+            modifier = Modifier.size(17.dp),
+        )
+        AppleMusicSlider(
+            value = displayVolume,
+            valueRange = 0f..1f,
+            activeColor = foregroundColor.copy(alpha = 0.88f),
+            inactiveColor = foregroundColor.copy(alpha = 0.24f),
+            onValueChange = onVolumeChange,
+            onValueChangeFinished = onVolumeChangeFinished,
+            syncValue = !isVolumeDragging,
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .padding(horizontal = 16.dp),
+        )
+        Icon(
+            painter = painterResource(R.drawable.volume_up),
+            contentDescription = stringResource(R.string.maximum_volume),
+            tint = foregroundColor.copy(alpha = 0.66f),
+            modifier = Modifier.size(19.dp),
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppleMusicSlider(
@@ -1358,6 +1472,7 @@ private fun AppleMusicSlider(
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
     modifier: Modifier = Modifier,
+    syncValue: Boolean = true,
 ) {
     val safeStart = valueRange.start
     val safeEnd = valueRange.endInclusive.coerceAtLeast(safeStart + 1f)
@@ -1386,6 +1501,7 @@ private fun AppleMusicSlider(
         rememberControlledSliderState(
             value = value.coerceIn(safeRange),
             valueRange = safeRange,
+            syncValue = syncValue,
         )
 
     Slider(

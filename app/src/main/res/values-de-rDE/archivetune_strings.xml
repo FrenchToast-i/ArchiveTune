@@ -158,9 +158,7 @@
     <string name="clear_canvas_cache_dialog">Sind sie sich sicher, dass sie alle zwischengespeicherten Canvas leeren wollen?</string>
     <string name="playlist_private_title">Diese playlist war privat</string>
     <string name="playlist_private_desc">Du hast keinen Zugriff auf diese Playlist.</string>
-    <string name="audio_crossfade_title">Überblendung</string>
     <string name="audio_crossfade_description">Gestaltet den Übergänge zwischen Songs durch Überblenden sanfter.</string>
-    <string name="audio_crossfade_dialog_title">Überblendungsdauer</string>
     <string name="music_recognition_tap_to_listen">Zum Anhören antippen</string>
     <string name="music_recognition_listening">Ich höre zu…</string>
     <string name="music_recognition_processing">Verarbeitung…</string>
@@ -297,7 +295,6 @@
     <string name="lyrics_share_background_dim_value">%1$d%%</string>
     <string name="lyrics_share_show_cover">Album-Cover anzeigen</string>
     <string name="lyrics_share_export_failed">Fehler bei Bildgenerierung: %1$s</string>
-    <string name="lyrics_share_export_not_supported">Für die Bildfreigabe ist Android 6.0 oder höher erforderlich</string>
     <string name="show_home_category_chips">Kategorie-Chips auf der Startseite anzeigen</string>
     <string name="show_home_category_chips_desc">Kategorie-Filter-Chips auf der Startseite anzeigen</string>
     <string name="player_design_v6">Ausdrucksvoll</string>

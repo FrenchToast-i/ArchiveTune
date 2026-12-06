@@ -198,7 +198,6 @@
     <string name="lyrics_share_style_deep_blur">ضبابية عميقة</string>
     <string name="lyrics_share_style_vivid_glow">توهج حيوي</string>
     <string name="lyrics_share_export_failed">معرفناش نعمل الصورة: %1$s</string>
-    <string name="lyrics_share_export_not_supported">مشاركة الصور تتطلب أندرويد 6.0 أو أحدث</string>
     <string name="more_options">خيارات أكتر</string>
     <string name="remove_from_cache">إزالة من التخزين المؤقت</string>
     <string name="select">تحديد الكل</string>
@@ -376,9 +375,7 @@
         <item quantity="one">ولا ثانية</item>
         <item quantity="other">ثانية واحدة</item>
     </plurals>
-    <string name="audio_crossfade_title">التداخل الصوتي (Crossfade)</string>
     <string name="audio_crossfade_description">تداخل الأغنية الجاية مع اختفاء الأغنية الحالية تدريجياً.</string>
-    <string name="audio_crossfade_dialog_title">مدة التداخل الصوتي</string>
     <string name="audio_crossfade_seconds">%1$s ثانية</string>
     <string name="crossfade_gapless_title">تخطي الألبومات بدون فواصل</string>
     <string name="crossfade_gapless_description">متعملش تداخل صوتي للأغاني المتتالية من نفس الألبوم.</string>

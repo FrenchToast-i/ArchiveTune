@@ -220,6 +220,7 @@ import moe.rukamori.archivetune.constants.DarkModeKey
 import moe.rukamori.archivetune.constants.DefaultOpenTabKey
 import moe.rukamori.archivetune.constants.DisableAnimationsKey
 import moe.rukamori.archivetune.constants.DisableScreenshotKey
+import moe.rukamori.archivetune.constants.DynamicAlbumArtThemeKey
 import moe.rukamori.archivetune.constants.DynamicThemeKey
 import moe.rukamori.archivetune.constants.EnableHapticFeedbackKey
 import moe.rukamori.archivetune.constants.FontPreferenceKey
@@ -263,6 +264,7 @@ import moe.rukamori.archivetune.innertube.models.EpisodeItem
 import moe.rukamori.archivetune.innertube.models.PlaylistItem
 import moe.rukamori.archivetune.innertube.models.PodcastItem
 import moe.rukamori.archivetune.innertube.models.SongItem
+import moe.rukamori.archivetune.innertube.models.WatchEndpoint
 import moe.rukamori.archivetune.models.toMediaMetadata
 import moe.rukamori.archivetune.musicrecognition.ACTION_MUSIC_RECOGNITION
 import moe.rukamori.archivetune.musicrecognition.MusicRecognitionRoute
@@ -321,7 +323,7 @@ import moe.rukamori.archivetune.ui.screens.search.onlineSearchResultRoute
 import moe.rukamori.archivetune.ui.screens.settings.DarkMode
 import moe.rukamori.archivetune.ui.screens.settings.NavigationTab
 import moe.rukamori.archivetune.ui.theme.ArchiveTuneTheme
-import moe.rukamori.archivetune.ui.theme.ColorSaver
+import moe.rukamori.archivetune.ui.theme.NullableColorSaver
 import moe.rukamori.archivetune.ui.theme.DefaultThemeColor
 import moe.rukamori.archivetune.ui.theme.extractThemeColor
 import moe.rukamori.archivetune.ui.theme.extractWallpaperThemeColor
@@ -582,7 +584,7 @@ class MainActivity : ComponentActivity() {
             }
 
         if (shouldStopOnTaskClear) {
-            playerConnection?.service?.stopAndClearPlayback(clearPersistentState = true)
+            playerConnection?.service?.stopForTaskClear()
             safeUnbindMusicService()
             stopService(Intent(this, MusicService::class.java))
         }
@@ -781,6 +783,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val enableDynamicTheme by rememberPreference(DynamicThemeKey, defaultValue = true)
+            val enableAlbumArtDynamicTheme by rememberPreference(DynamicAlbumArtThemeKey, defaultValue = true)
             val customThemeColorValue by rememberPreference(CustomThemeColorKey, defaultValue = "default")
             val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.AUTO)
             val defaultDisableAnimations = remember(this@MainActivity) { applicationContext.isLowRamDevice() }
@@ -834,8 +837,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-            var themeColor by rememberSaveable(stateSaver = ColorSaver) {
-                mutableStateOf(DefaultThemeColor)
+            var albumArtThemeColor by rememberSaveable(stateSaver = NullableColorSaver) {
+                mutableStateOf<Color?>(null)
+            }
+            var wallpaperThemeColor by rememberSaveable(stateSaver = NullableColorSaver) {
+                mutableStateOf<Color?>(null)
             }
 
             LaunchedEffect(legacyUseSystemFont) {
@@ -846,53 +852,84 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(playerConnection, enableDynamicTheme, isSystemInDarkTheme, customThemeColor) {
+            LaunchedEffect(playerConnection, enableAlbumArtDynamicTheme) {
                 val playerConnection = playerConnection
-                if (!enableDynamicTheme || playerConnection == null) {
-                    themeColor = if (!enableDynamicTheme) customThemeColor else DefaultThemeColor
+                if (!enableAlbumArtDynamicTheme || playerConnection == null) {
+                    albumArtThemeColor = null
                     return@LaunchedEffect
                 }
                 playerConnection.service.currentMediaMetadata.collectLatest { song ->
                     if (song != null) {
-                        withContext(Dispatchers.Default) {
-                            try {
-                                val result =
-                                    imageLoader.execute(
-                                        ImageRequest
-                                            .Builder(this@MainActivity)
-                                            .data(song.thumbnailUrl)
-                                            .allowHardware(false)
-                                            .build(),
-                                    )
-                                val extractedColor = result.image?.toBitmap()?.extractThemeColor()
-                                withContext(Dispatchers.Main) {
-                                    themeColor = extractedColor ?: DefaultThemeColor
-                                }
-                            } catch (e: Exception) {
-                                withContext(Dispatchers.Main) {
-                                    themeColor = DefaultThemeColor
+                        val extractedColor =
+                            withContext(Dispatchers.Default) {
+                                try {
+                                    val result =
+                                        imageLoader.execute(
+                                            ImageRequest
+                                                .Builder(this@MainActivity)
+                                                .data(song.thumbnailUrl)
+                                                .allowHardware(false)
+                                                .build(),
+                                        )
+                                    result.image?.toBitmap()?.extractThemeColor()
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    null
                                 }
                             }
-                        }
+                        albumArtThemeColor = extractedColor
                     } else {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            themeColor = DefaultThemeColor
-                        } else {
-                            val wallpaperColor = extractWallpaperThemeColor(this@MainActivity)
-                            themeColor = wallpaperColor ?: customThemeColor
-                            dataStore.edit { prefs ->
-                                prefs[WallpaperExtractionFailedKey] = wallpaperColor == null
-                            }
-                        }
+                        albumArtThemeColor = null
                     }
                 }
             }
 
+            LaunchedEffect(enableDynamicTheme, startupLifecycleOwner) {
+                if (!enableDynamicTheme || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    wallpaperThemeColor = null
+                    if (!enableDynamicTheme) {
+                        dataStore.edit { prefs ->
+                            prefs[WallpaperExtractionFailedKey] = false
+                        }
+                    }
+                    return@LaunchedEffect
+                }
+                startupLifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    val extractedColor =
+                        withContext(Dispatchers.Default) {
+                            extractWallpaperThemeColor(this@MainActivity)
+                        }
+                    wallpaperThemeColor = extractedColor
+                    dataStore.edit { prefs ->
+                        prefs[WallpaperExtractionFailedKey] = extractedColor == null
+                    }
+                }
+            }
+
+            val activeAlbumArtColor = if (enableAlbumArtDynamicTheme) albumArtThemeColor else null
+            val activeWallpaperColor =
+                if (enableDynamicTheme && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                    wallpaperThemeColor
+                } else {
+                    null
+                }
+            val useSystemDynamicColor =
+                activeAlbumArtColor == null && enableDynamicTheme && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val resolvedThemeColor = activeAlbumArtColor ?: activeWallpaperColor ?: customThemeColor
+            val resolvedSeedPalette =
+                if (activeAlbumArtColor == null && activeWallpaperColor == null && !useSystemDynamicColor) {
+                    customThemeSeedPalette
+                } else {
+                    null
+                }
+
             ArchiveTuneTheme(
                 darkTheme = useDarkTheme,
                 pureBlack = pureBlack,
-                themeColor = themeColor,
-                seedPalette = if (!enableDynamicTheme) customThemeSeedPalette else null,
+                themeColor = resolvedThemeColor,
+                seedPalette = resolvedSeedPalette,
+                useSystemDynamicColor = useSystemDynamicColor,
                 disableAnimations = disableAnimations,
                 fontPreference = fontPreference,
                 customFontUri = customFontUri,
@@ -2915,7 +2952,9 @@ class MainActivity : ComponentActivity() {
         intent: Intent,
         navController: NavHostController,
     ) {
-        val uri = intent.data ?: intent.extras?.getString(Intent.EXTRA_TEXT)?.toUri() ?: return
+        val rawUri = intent.data ?: intent.extras?.getString(Intent.EXTRA_TEXT)?.firstWebLink()?.toUri() ?: return
+        val uri = rawUri.normalizeYouTubeAppUri() ?: return
+        if (!uri.isHierarchical) return
         val coroutineScope = lifecycleScope
 
         val authority = uri.authority?.lowercase()
@@ -2966,36 +3005,28 @@ class MainActivity : ComponentActivity() {
                 val videoId =
                     when {
                         path == "watch" -> uri.getQueryParameter("v")
-                        uri.host == "youtu.be" -> uri.pathSegments.firstOrNull()
+                        path == "embed" || path == "v" -> uri.pathSegments.getOrNull(1)
+                        uri.host.equals("youtu.be", ignoreCase = true) -> path
                         else -> null
-                    }
-                val playlistId = uri.getQueryParameter("list")
+                    }?.trim()?.takeIf { it.isNotEmpty() }
+                val playlistId = uri.getQueryParameter("list")?.trim()?.takeIf { it.isNotEmpty() }
                 val shouldShufflePlaylist = uri.requestsShuffledPlayback()
 
                 videoId?.let { vid ->
                     coroutineScope.launch {
-                        val result =
+                        val resolvedSong =
                             withContext(Dispatchers.IO) {
-                                YouTube.queue(listOf(vid), playlistId)
-                            }
-
-                        result
-                            .onSuccess { queued ->
-                                val mediaItem =
-                                    queued.firstOrNull { it.id == vid }?.toMediaItem()
-                                        ?: queued.firstOrNull()?.toMediaItem()
-                                        ?: MediaItem
-                                            .Builder()
-                                            .setMediaId(vid)
-                                            .setUri(vid)
-                                            .setCustomCacheKey(vid)
-                                            .build()
-                                pendingDeepLinkQueue = ListQueue(items = listOf(mediaItem))
-                                startMusicServiceSafely()
-                                playPendingDeepLinkQueueIfReady()
+                                YouTube.queue(listOf(vid))
                             }.onFailure {
                                 reportException(it)
-                            }
+                            }.getOrNull()
+                                ?.let { queued -> queued.firstOrNull { it.id == vid } ?: queued.firstOrNull() }
+
+                        pendingDeepLinkQueue =
+                            resolvedSong?.let { song -> ListQueue(items = listOf(song.toMediaItem())) }
+                                ?: YouTubeQueue(WatchEndpoint(videoId = vid, playlistId = playlistId))
+                        startMusicServiceSafely()
+                        playPendingDeepLinkQueueIfReady()
                     }
                     return
                 }
@@ -3034,6 +3065,33 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun String.firstWebLink(): String? =
+        split(WhitespaceRegex).firstOrNull { token ->
+            token.startsWith("https://", ignoreCase = true) || token.startsWith("http://", ignoreCase = true)
+        } ?: trim().takeIf { it.isNotEmpty() }
+
+    private fun Uri.normalizeYouTubeAppUri(): Uri? {
+        val isYouTubeAppScheme =
+            scheme.equals("vnd.youtube", ignoreCase = true) || scheme.equals("vnd.youtube.launch", ignoreCase = true)
+        if (!isYouTubeAppScheme) return this
+        val videoId =
+            schemeSpecificPart
+                ?.removePrefix("//")
+                ?.substringBefore('?')
+                ?.substringBefore('#')
+                ?.substringBefore('/')
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: return null
+        return Uri
+            .Builder()
+            .scheme("https")
+            .authority("www.youtube.com")
+            .path("watch")
+            .appendQueryParameter("v", videoId)
+            .build()
     }
 
     private fun android.net.Uri.requestsShuffledPlayback(): Boolean {
@@ -3191,6 +3249,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val ACTION_SEARCH = "moe.rukamori.archivetune.action.SEARCH"
         const val ACTION_LIBRARY = "moe.rukamori.archivetune.action.LIBRARY"
+        private val WhitespaceRegex = Regex("\\s+")
     }
 }
 

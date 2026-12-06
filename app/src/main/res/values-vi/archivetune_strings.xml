@@ -187,9 +187,7 @@
     <string name="clear_canvas_cache_dialog">Bạn có chắc muốn xóa tất cả bộ đệm canvas?</string>
     <string name="playlist_private_title">Danh sách phát này ở chế độ riêng tư</string>
     <string name="playlist_private_desc">Bạn không có quyền truy cập danh sách phát này.</string>
-    <string name="audio_crossfade_title">Chuyển tiếp mượt mà</string>
     <string name="audio_crossfade_description">Âm lượng của bài hát hiện tại sẽ giảm dần khi bài hát tiếp theo dần to lên.</string>
-    <string name="audio_crossfade_dialog_title">Thời lượng chuyển tiếp mượt mà</string>
     <string name="music_recognition_tap_to_listen">Chạm để nghe</string>
     <string name="music_recognition_listening">Đang nghe…</string>
     <string name="music_recognition_processing">Đang xử lý…</string>
@@ -224,7 +222,6 @@
     <string name="lyrics_share_show_cover">Hiển thị bìa album</string>
     <string name="lyrics_share_show_cover_desc">Bao gồm tác phẩm nghệ thuật ở phần đầu của ảnh xuất.</string>
     <string name="lyrics_share_export_failed">Không thể tạo ảnh: %1$s</string>
-    <string name="lyrics_share_export_not_supported">Chia sẻ ảnh yêu cầu Android 6.0 trở lên</string>
     <string name="lyrics_sync_offset">Độ trễ đồng bộ lời bài hát</string>
     <string name="audio_crossfade_seconds">%1$s giây</string>
     <string name="crossfade_gapless_title">Tắt cho album phát liền mạch</string>
@@ -397,8 +394,6 @@
     <string name="settings_backup_restore_subtitle">Xuất và khôi phục dữ liệu cá nhân</string>
     <string name="settings_developer_options_title">Tùy chọn nhà phát triển</string>
     <string name="settings_developer_options_subtitle">Tính năng thử nghiệm và gỡ lỗi</string>
-    <string name="enable_leak_canary">Bật LeakCanary</string>
-    <string name="enable_leak_canary_description">Phát hiện rò rỉ bộ nhớ và hiển thị báo cáo. Hãy khởi động lại ứng dụng sau khi thay đổi tùy chọn này.</string>
     <string name="settings_lyrics_subtitle">Nhà cung cấp lời bài hát và dịch thuật</string>
     <string name="settings_content_subtitle">Ngôn ngữ, quốc gia và mặc định đề xuất</string>
     <string name="settings_internet_subtitle">Proxy, DNS và hành vi phát mạng</string>
