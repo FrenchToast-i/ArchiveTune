@@ -308,7 +308,7 @@ class ModuleRepository @Inject constructor(@ApplicationContext private val conte
             val item = modules.getJSONObject(index)
             val id = UUID.fromString(item.getString("id")).toString()
             val manifest = ModuleManifest.parse(item.getJSONObject("manifest"))
-            val configuration = if (portable) item.getJSONObject("configuration") else JSONObject(decrypt(item.getString("configuration"), id))
+            val configuration = if (portable) item.getJSONObject("configuration") else decryptConfiguration(item.getString("configuration"), id)
             val values = manifest.settings.associate { field ->
                 field.key to if (portable && field.secret) "null" else if (configuration.has(field.key)) jsonValue(configuration.get(field.key)) else field.defaultJson
             }
@@ -370,6 +370,12 @@ class ModuleRepository @Inject constructor(@ApplicationContext private val conte
         cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
         cipher.updateAAD(id.toByteArray())
         return cipher.doFinal(bytes.copyOfRange(12, bytes.size)).toString(Charsets.UTF_8)
+    }
+
+    private fun decryptConfiguration(text: String, id: String): JSONObject = try { JSONObject(decrypt(text, id)) }
+    catch (error: Exception) {
+        timber.log.Timber.tag("Modules").w(error, "Resetting module configuration that cannot be decrypted")
+        JSONObject()
     }
 
     companion object {

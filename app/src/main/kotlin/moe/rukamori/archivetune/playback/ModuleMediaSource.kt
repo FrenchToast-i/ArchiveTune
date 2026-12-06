@@ -88,7 +88,14 @@ private class ModuleMediaSource(
                 val result = withContext(Dispatchers.IO) {
                     val completed = completedDownload(item.mediaId)
                     val consulted = !completed && resolver.enabled()
-                    val download = if (completed) bindings.find(item.mediaId) else null
+                    val download = if (completed) {
+                        try { bindings.find(item.mediaId) }
+                        catch (error: CancellationException) { throw error }
+                        catch (error: Exception) {
+                            timber.log.Timber.tag("ModuleMediaSource").w(error, "Ignoring module download binding for %s", item.mediaId)
+                            null
+                        }
+                    } else null
                     offline = download != null
                     val audio = download ?: if (completed) null else resolver.resolve(item.mediaId, item.metadata?.moduleMatchMetadata())
                     chosen = audio

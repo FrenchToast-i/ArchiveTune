@@ -65,7 +65,17 @@ class ModuleDownloadRepository @Inject constructor(
 
     private fun read(): Map<String, ModuleAudioSelection> {
         loaded?.let { return it }
-        if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return emptyMap<String, ModuleAudioSelection>().also { loaded = it }
+        return try { readBindings() }
+        catch (error: java.io.IOException) { throw error }
+        catch (error: Exception) {
+            timber.log.Timber.tag("Modules").w(error, "Discarding module download bindings that cannot be decrypted")
+            file.delete()
+            emptyMap<String, ModuleAudioSelection>()
+        }.also { loaded = it }
+    }
+
+    private fun readBindings(): Map<String, ModuleAudioSelection> {
+        if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return emptyMap()
         val raw = file.openRead().use { input -> input.readModuleBytes(ModuleRepository.MAX_REGISTRY_BYTES * 2) }
         if (raw.size > ModuleRepository.MAX_REGISTRY_BYTES * 2) throw ModuleException(ModuleFailure.INVALID_DOCUMENT)
         val root = JSONObject(modules.decrypt(raw.toString(Charsets.UTF_8), "downloads"))
@@ -87,6 +97,6 @@ class ModuleDownloadRepository @Inject constructor(
                         if (track.has("explicit") && !track.isNull("explicit")) track.getBoolean("explicit") else null,
                         track.optString("isrc").takeIf(String::isNotBlank))
                 })
-        }.also { loaded = it }
+        }
     }
 }

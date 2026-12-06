@@ -32,7 +32,11 @@ internal class ModuleRuntimeStorage(context: Context, installation: String) {
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(1, 13)))
         cipher.updateAAD(scope.toByteArray(Charsets.UTF_8))
         val plain = try { cipher.doFinal(bytes.copyOfRange(13, bytes.size)) }
-        catch (error: java.security.GeneralSecurityException) { throw ModuleException(ModuleFailure.INTEGRITY, error, ModuleLoadStage.STORAGE) }
+        catch (error: java.security.GeneralSecurityException) {
+            android.util.Log.w("Modules", "Discarding module runtime storage that cannot be decrypted", error)
+            file.delete()
+            return@synchronized JSONObject()
+        }
         ModulePackageReader.manifest(plain)
     }
 
