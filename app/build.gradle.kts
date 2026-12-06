@@ -239,6 +239,20 @@ android {
             applicationIdSuffix = ".debug"
             isDebuggable = true
         }
+        // Fork-only: the scheduled nightly workflow builds this variant and expects the
+        // moe.rukamori.archivetune.nightly package id so nightly APKs install alongside the
+        // official app. Upstream removed the variant in 5ec92fe19; the fork keeps it.
+        create("nightly") {
+            applicationIdSuffix = ".nightly"
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            matchingFallbacks += listOf("release")
+        }
     }
 
     compileOptions {
