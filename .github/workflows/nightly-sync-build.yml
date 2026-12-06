@@ -71,15 +71,37 @@ jobs:
           if ! git merge --no-edit \
               -m "chore(nightly): merge upstream ${UPSTREAM_REPO}@${BRANCH} [skip ci]" \
               "upstream/$BRANCH"; then
-            conflicted="$(git diff --name-only --diff-filter=U | tr '\n' ' ' || true)"
-            git merge --abort
-            echo "::error::Automatic merge from upstream $BRANCH failed. Conflicting paths: ${conflicted:-unknown}"
-            {
-              echo "conflict=true"
-              echo "changed=false"
-              echo "sha=$pre_merge"
-            } >> "$GITHUB_OUTPUT"
-            exit 0
+            mapfile -t conflicted_paths < <(git diff --name-only --diff-filter=U)
+
+            # This fork owns its CI files, so an upstream edit to a workflow file must
+            # not abort the sync: when every conflict is inside .github/workflows,
+            # keep the fork's copies (same policy as the pinning step below) and carry
+            # on. Conflicts anywhere else still abort and fail the run.
+            only_ci=true
+            for path in "${conflicted_paths[@]}"; do
+              case "$path" in
+                .github/workflows/*) ;;
+                *) only_ci=false ;;
+              esac
+            done
+
+            if [ "${#conflicted_paths[@]}" -eq 0 ] || [ "$only_ci" != true ]; then
+              conflicted="$(printf '%s ' "${conflicted_paths[@]}" || true)"
+              git merge --abort
+              echo "::error::Automatic merge from upstream $BRANCH failed. Conflicting paths: ${conflicted:-unknown}"
+              {
+                echo "conflict=true"
+                echo "changed=false"
+                echo "sha=$pre_merge"
+              } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            echo "::warning::Upstream changed workflow files this fork pins; keeping the fork's copies: $(printf '%s ' "${conflicted_paths[@]}")"
+            rm -rf .github/workflows
+            git checkout "$pre_merge" -- .github/workflows
+            git add -A
+            git commit -q --no-edit
           fi
 
           git config --global url."https://x-access-token:${GITHUB_TOKEN}@github.com/".insteadOf "https://github.com/"
