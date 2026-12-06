@@ -160,14 +160,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Only the gms variant is built: the foss leg is not used by this fork
+          # and its failures were skipping the release job for both variants.
           - distribution: gms
             distributionName: Gms
-            device: mobile
-            deviceName: Mobile
-            abi: universal
-            abiName: Universal
-          - distribution: foss
-            distributionName: Foss
             device: mobile
             deviceName: Mobile
             abi: universal
